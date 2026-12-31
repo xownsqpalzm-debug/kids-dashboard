@@ -6,6 +6,7 @@
 - GitHub: `xownsqpalzm-debug/kids-dashboard` (공개, Pages)
 - 사용 주소: https://xownsqpalzm-debug.github.io/kids-dashboard/
 - 첫 화면은 인사말과 "+ 추가"만. 카메라를 늘 켜 두고 얼굴을 대면 바로 로그인(로그아웃 직후엔 얼굴이 한 번 사라져야 다시 인식). 6초 못 알아보면 비밀번호.
+- 다이나믹 아일랜드는 평소에 숨기고 알림·얼굴 확인·로그아웃 질문 때만 나온다(2026-12-31 태준).
 - 태블릿 한 대를 같이 쓰는 방식. 계정·얼굴 숫자·알림은 그 기기 브라우저(localStorage)에만 있고 서버·외부 API 없음. 저장소에 사진·얼굴 데이터를 올리지 말 것.
 - 얼굴 인식: `@vladmandic/face-api` 1.7.15(MIT, 개발 종료)를 `vendor/`·`models/`에 넣음(2026-12-31 아빠 허락). `index.html`의 CSP 가 외부 전송을 막으니 지우지 말 것.
 - 파일: `app.js` 화면·데이터, `face.js` 카메라·인식·다이나믹 아일랜드(일치 기준 `MATCH`, 가까움 `NEAR`), `style.css`.

@@ -66,20 +66,11 @@ const Face = (() => {
   }
 
   const $ = id => document.getElementById(id);
-  // 평소 모양: 로그인 중이면 이름이 보이는 작은 알약, 아니면 빈 알약
-  let base = 'idle';
+  // 평소에는 숨어 있고(idle), 알릴 것이 있을 때만 나온다
   function show(state) {
     clearTimeout(bannerTimer);
-    if (island.className !== state) {
-      island.className = state;
-      // 모양이 바뀔 때 살짝 튕긴다
-      island.animate([{ scale: '.94 1.06' }, { scale: '1.03 .97' }, { scale: '1' }], { duration: 460, easing: 'ease-out' });
-    }
+    island.className = state;
     document.body.classList.toggle('scanning', state.startsWith('open') || state === 'ask');
-  }
-  function live(name) {
-    base = name ? 'live' : 'idle';
-    $('liveName').textContent = name || '';
   }
   function open(message) {
     text.textContent = message;
@@ -87,15 +78,14 @@ const Face = (() => {
   }
   function hide() {
     if (askDone) askDone(true);
-    text.textContent = '';
-    show(base);
+    show('idle');
   }
   function toast(title, sub = '', icon = '✓') {
     $('bannerTitle').textContent = title;
     $('bannerSub').textContent = sub;
     $('bannerIcon').textContent = icon;
     show('banner');
-    bannerTimer = setTimeout(() => show(base), 3200);
+    bannerTimer = setTimeout(() => show('idle'), 3200);
   }
   async function success(message) {
     text.textContent = message;
@@ -107,7 +97,7 @@ const Face = (() => {
   function askLogout() {
     return new Promise(resolve => {
       const end = Date.now() + 5000;
-      askDone = stay => { askDone = null; clearInterval(askTimer); show(base); resolve(stay); };
+      askDone = stay => { askDone = null; clearInterval(askTimer); show('idle'); resolve(stay); };
       $('askCount').textContent = 5;
       show('ask');
       askTimer = setInterval(() => {
@@ -119,5 +109,5 @@ const Face = (() => {
     });
   }
 
-  return { start, stop, present, read, isOwner, open, hide, live, toast, success, askLogout, sleep };
+  return { start, stop, present, read, isOwner, open, hide, toast, success, askLogout, sleep };
 })();

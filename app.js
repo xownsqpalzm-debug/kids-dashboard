@@ -22,7 +22,6 @@ function go() {
   screen++;
   timers.forEach(clearInterval);
   timers = [];
-  Face.live(null);
   Face.hide();
   closeModal();
 }
@@ -129,14 +128,10 @@ async function showHome(wait = false) {
   }, 3000));
 
   if (!db.accounts.length) { Face.stop(); return hint('위의 추가를 눌러 부모 계정부터 만들어 주세요'); }
-  Face.live('얼굴 인식 중');
-  Face.hide();
   try { await Face.start(); }
   catch (e) {
     console.warn(e);
     if (mine !== screen) return;
-    Face.live(null);
-    Face.hide();
     hint(cameraReason(e));
     return byPin(mine);
   }
@@ -189,8 +184,6 @@ async function byPin(mine) {
 function enter(account) {
   go();
   user = account;
-  Face.live(account.name);
-  Face.hide();
   if (account.role === 'parent') {
     showParent();
     const n = db.notes.filter(x => x.status === 'pending').length;

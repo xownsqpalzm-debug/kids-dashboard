@@ -1,5 +1,5 @@
 :root { --bg:#f5f5f7; --card:#fff; --ink:#1d1d1f; --sub:#86868b; --blue:#0071e3; --green:#30d158; --red:#ff3b30;
-  --spring:cubic-bezier(.34,1.56,.64,1); }
+  --spring:cubic-bezier(.34,1.56,.64,1); --morph:cubic-bezier(.32,1.25,.5,1); }
 @supports (animation-timing-function:linear(0,1)) { :root { --spring:linear(0,.19,.55,.86,1.04,1.1,1.09,1.05,1.01,.99,.985,.99,1); } }
 * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
 [hidden] { display:none !important; }
@@ -58,24 +58,19 @@ input, select { font:inherit; width:100%; padding:14px 16px; border:1px solid #d
 
 /* ---------- 다이나믹 아일랜드 ---------- */
 #island { position:fixed; z-index:30; top:max(10px, env(safe-area-inset-top)); left:50%; translate:-50% 0; width:126px; height:37px; background:#000; border-radius:22px; overflow:hidden; color:#fff; pointer-events:none;
-  box-shadow:0 0 0 rgba(0,0,0,0); transition:width .65s var(--spring), height .65s var(--spring), border-radius .5s ease, box-shadow .4s; }
-#island.live { width:210px; }
+  transform-origin:50% 0; transition:width .55s var(--morph), height .55s var(--morph), border-radius .45s ease, box-shadow .4s, opacity .2s, scale .55s var(--morph), visibility 0s; }
+#island.idle { opacity:0; scale:.35; visibility:hidden; transition:width .4s ease, height .4s ease, border-radius .4s ease, opacity .25s .15s, scale .4s ease, visibility 0s .4s; }
 #island.banner { width:min(380px,94vw); height:76px; border-radius:38px; box-shadow:0 14px 40px rgba(0,0,0,.28); }
 #island.ask { width:min(390px,94vw); height:92px; border-radius:46px; box-shadow:0 14px 40px rgba(0,0,0,.28); pointer-events:auto; }
 #island.open { width:min(300px,90vw); height:320px; border-radius:54px; box-shadow:0 24px 60px rgba(0,0,0,.35); }
 #island.open.success { width:190px; height:190px; border-radius:50px; }
 
 /* 안의 내용은 흐림에서 또렷해지며 나타난다 */
-.layer { position:absolute; inset:0; opacity:0; filter:blur(10px); transform:scale(.8); transition:opacity .15s, filter .2s, transform .3s; }
-#island.live .layer.live, #island.open .layer.scan, #island.banner .layer.banner, #island.ask .layer.ask { opacity:1; filter:none; transform:none; transition:opacity .35s .16s, filter .4s .16s, transform .6s .12s var(--spring); }
-.layer.live { display:flex; align-items:center; justify-content:space-between; padding:0 16px; font-size:.85rem; font-weight:600; }
-.dot { width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 8px var(--green); }
-.bars { display:flex; align-items:center; gap:3px; height:16px; }
-.bars b { width:3px; height:6px; border-radius:2px; background:var(--green); animation:bar 1s ease-in-out infinite; }
-.bars b:nth-child(2) { animation-delay:.2s; }
-.bars b:nth-child(3) { animation-delay:.4s; }
-@keyframes bar { 50% { height:15px; } }
-
+.layer { position:absolute; top:0; left:50%; height:100%; translate:-50% 0; opacity:0; filter:blur(8px); scale:.9; transition:opacity .15s, filter .2s, scale .3s; }
+.layer.scan { width:min(300px,90vw); }
+.layer.banner { width:min(380px,94vw); }
+.layer.ask { width:min(390px,94vw); }
+#island.open .layer.scan, #island.banner .layer.banner, #island.ask .layer.ask { opacity:1; filter:none; scale:1; transition:opacity .25s .1s, filter .3s .1s, scale .45s .08s var(--morph); }
 .layer.banner { display:flex; align-items:center; gap:14px; padding:0 20px; white-space:nowrap; }
 .layer.banner > div { min-width:0; overflow:hidden; }
 .layer.banner b, .layer.banner small { display:block; overflow:hidden; text-overflow:ellipsis; }
@@ -121,3 +116,10 @@ input, select { font:inherit; width:100%; padding:14px 16px; border:1px solid #d
 body.scanning #app { filter:blur(10px); transform:scale(.96); pointer-events:none; }
 
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation-duration:.01ms !important; animation-delay:0s !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+
+/* 배경 글로우: 색 빛이 천천히 떠다닌다 */
+body { overflow-x:hidden; isolation:isolate; }
+body::before, body::after { content:''; position:fixed; z-index:-1; width:90vmax; height:90vmax; border-radius:50%; pointer-events:none; }
+body::before { top:-40vmax; left:-35vmax; background:radial-gradient(closest-side,rgba(10,132,255,.34),rgba(10,132,255,0)); animation:drift 14s ease-in-out infinite alternate; }
+body::after { bottom:-42vmax; right:-35vmax; background:radial-gradient(closest-side,rgba(191,90,242,.30),rgba(255,120,170,.12) 55%,rgba(255,120,170,0)); animation:drift 18s ease-in-out infinite alternate-reverse; }
+@keyframes drift { to { transform:translate(14vmax,9vmax) scale(1.15); } }

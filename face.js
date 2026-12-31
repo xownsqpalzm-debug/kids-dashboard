@@ -135,15 +135,5 @@ const Face = (() => {
     return sum / (32 * 24 * 255);
   }
 
-  // 지금 카메라 모습을 작은 사진(JPEG)으로. 카메라가 없으면 ''
-  function snapshot() {
-    if (!ready()) return '';
-    const c = document.createElement('canvas');
-    c.width = 240;
-    c.height = Math.round(240 * video.videoHeight / video.videoWidth);
-    c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', .7);
-  }
-
-  return { snapshot, light, start, stop, present, read, isOwner, open, hide, toast, success, askLogout, sleep };
+  return { light, start, stop, present, read, isOwner, open, hide, toast, success, askLogout, sleep };
 })();

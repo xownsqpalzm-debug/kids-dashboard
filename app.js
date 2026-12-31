@@ -13,6 +13,7 @@ let busy = false;      // 얼굴 확인·비밀번호 창이 떠 있는 동안
 let timers = [];
 
 const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+if (db.visits.some(v => 'photo' in v)) { db.visits.forEach(v => delete v.photo); save(); }   // 예전에 남긴 사진은 지운다
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const $ = (sel, root = document) => root.querySelector(sel);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -34,44 +35,27 @@ function openModal(html) {
 }
 
 // ---------- 다크 모드·밝기 ----------
-let theme = null;   // 테스트에서 고른 값. null 이면 시간에 따라
 const isNight = () => { const h = new Date().getHours(); return h >= 21 || h < 6; };
 function look() {
-  const dark = theme ? theme === 'night' : isNight();
+  const dark = isNight();
   document.body.classList.toggle('dark', dark);
   // 웹에서는 기기 밝기를 못 바꿔서, 검은 막으로 어둡게 한다
   const light = Face.light();
   const dim = (dark ? .2 : 0) + (light !== null && light < .35 ? (.35 - light) * .8 : 0);
   $('#dim').style.opacity = dim.toFixed(2);
-  return { light, dim };
 }
 setInterval(look, 2000);
 
-function testPanel() {
-  const { light, dim } = look();
-  const box = openModal(`
-    <h3>테스트</h3>
-    <p class="status">방 밝기 ${light === null ? '알 수 없음' : Math.round(light * 100) + '%'} · 화면 어둡게 ${Math.round(dim * 100)}%</p>
-    <div class="row"><button class="gray night">밤 모드</button><button class="gray day">낮 모드</button><button class="gray auto">자동</button></div>
-    <button class="gray bell">알림 보기</button>
-    <button class="gray face">얼굴 인식 보기</button>
-    <button class="plain no">닫기</button>`);
-  const pick = value => () => { theme = value; closeModal(); look(); };
-  $('.night', box).onclick = pick('night');
-  $('.day', box).onclick = pick('day');
-  $('.auto', box).onclick = pick(null);
-  $('.no', box).onclick = closeModal;
-  $('.bell', box).onclick = () => { closeModal(); Face.toast('알림 테스트', '이렇게 나와요', '🔔'); };
-  $('.face', box).onclick = async () => {
-    closeModal();
-    busy = true;
-    const mine = screen;
-    Face.open('얼굴 확인 중');
-    await Face.sleep(1500);
-    if (mine === screen) await Face.success('테스트 성공');
-    busy = false;
-  };
+// ---------- 화면 꺼짐 방지 ----------
+// 앱이 보이는 동안 화면을 켜 둔다. 다른 앱에 갔다 오면 풀리므로 다시 건다
+let awake = null;
+async function keepAwake() {
+  if (!navigator.wakeLock || document.hidden || (awake && !awake.released)) return;
+  try { awake = await navigator.wakeLock.request('screen'); }
+  catch (e) { console.warn(e); }   // 절전 모드 등에서는 거절될 수 있다
 }
+document.addEventListener('visibilitychange', keepAwake);
+document.addEventListener('pointerdown', keepAwake);
 
 // ---------- 비밀번호 ----------
 async function hash(pin, salt) {
@@ -138,13 +122,12 @@ async function verify(account, title) {
     } catch (e) { console.warn(e); }
     if (mine !== screen) return false;
     if (ok) {
-      const photo = Face.snapshot();
       await Face.success('확인했어요');
-      return mine === screen && { how: 'face', photo };
+      return mine === screen && { how: 'face' };
     }
     Face.hide();
     if (!await askPin([account], '얼굴을 못 알아봤어요') || mine !== screen) return false;
-    return { how: 'pin', photo: Face.snapshot() };
+    return { how: 'pin' };
   } finally { busy = false; }
 }
 
@@ -161,14 +144,13 @@ async function showHome(wait = false) {
   // 100가지 문구를 섞어서 하나씩. 한 바퀴 돌기 전에는 안 겹친다
   const words = PHRASES.map(w => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   app.innerHTML = `
-    <div class="bar"><button class="gray test">테스트</button><button class="gray add">+ 추가</button></div>
+    <div class="bar"><button class="gray add">+ 추가</button></div>
     <div class="greet">
       <p class="hello">${greeting()}</p>
       <p class="hint"></p>
     </div>`;
   const hint = message => { $('.hint', app).textContent = message; };
   $('.add', app).onclick = addAccount;
-  $('.test', app).onclick = testPanel;
   let i = 0;
   timers.push(setInterval(() => {
     const el = $('.hello', app);
@@ -294,14 +276,14 @@ function showMenu() {
   $('.todo', app).onclick = showChild;
 }
 
-// 얼굴을 한 번 더 확인하고 부모에게 시각과 사진을 남긴다
+// 얼굴을 한 번 더 확인하고 부모에게 시각을 남긴다. 사진은 찍지도 저장하지도 않는다
 async function visit(type) {
   const who = user;
   if (busy) return;
   const proof = await verify(who, '본인 확인');
   if (!proof || user !== who) return;
   const time = timeText();
-  db.visits.unshift({ id: newId(), type, childId: who.id, name: who.name, date: today(), time, photo: proof.photo, how: proof.how, seen: false });
+  db.visits.unshift({ id: newId(), type, childId: who.id, name: who.name, date: today(), time, how: proof.how, seen: false });
   db.visits = db.visits.slice(0, 50);
   save();
   Face.toast(`${time}에 ${VISIT[type].done}`, '부모님께 알렸어요', '🔔');
@@ -346,7 +328,7 @@ function showParent() {
   const visits = db.visits.slice(0, 20);
   const visitCard = v => `
     <article class="card note">
-      ${v.photo ? `<img class="photo" src="${v.photo}" alt="${esc(v.name)}님 사진">` : `<span class="avatar small">${esc(v.name.slice(0, 1))}</span>`}
+      <span class="avatar small">${esc(v.name.slice(0, 1))}</span>
       <div><b>${esc(v.name)}님이 ${VISIT[v.type].done}</b><small>${esc(v.date)} ${esc(v.time)}${v.how === 'pin' ? ' · 비밀번호로 확인' : ''}</small></div>
       ${v.seen ? '' : '<span class="new">새</span>'}
     </article>`;
@@ -487,3 +469,4 @@ function cameraReason(e) {
 
 showHome();
 look();
+keepAwake();

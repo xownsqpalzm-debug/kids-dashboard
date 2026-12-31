@@ -1,5 +1,5 @@
 :root { --bg:#f5f5f7; --card:#fff; --ink:#1d1d1f; --sub:#86868b; --blue:#0071e3; --green:#30d158; --red:#ff3b30;
-  --spring:cubic-bezier(.34,1.56,.64,1); --morph:cubic-bezier(.32,1.25,.5,1); }
+  --spring:cubic-bezier(.34,1.56,.64,1); --morph:cubic-bezier(.3,1.15,.5,1); }
 @supports (animation-timing-function:linear(0,1)) { :root { --spring:linear(0,.19,.55,.86,1.04,1.1,1.09,1.05,1.01,.99,.985,.99,1); } }
 * { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
 [hidden] { display:none !important; }
@@ -59,16 +59,16 @@ input, select { font:inherit; width:100%; padding:14px 16px; border:1px solid #d
 .empty { color:var(--sub); text-align:center; padding:28px; }
 
 /* ---------- 다이나믹 아일랜드 ---------- */
-#island { position:fixed; z-index:30; top:max(10px, env(safe-area-inset-top)); left:50%; translate:-50% 0; width:126px; height:37px; background:#000; border-radius:22px; overflow:hidden; color:#fff; pointer-events:none;
-  transform-origin:50% 0; transition:width .55s var(--morph), height .55s var(--morph), border-radius .45s ease, box-shadow .4s, opacity .2s, scale .55s var(--morph), visibility 0s; }
-#island.idle { opacity:0; scale:.35; visibility:hidden; transition:width .4s ease, height .4s ease, border-radius .4s ease, opacity .25s .15s, scale .4s ease, visibility 0s .4s; }
-#island.banner { width:min(380px,94vw); height:76px; border-radius:38px; box-shadow:0 14px 40px rgba(0,0,0,.28); }
-#island.ask { width:min(390px,94vw); height:92px; border-radius:46px; box-shadow:0 14px 40px rgba(0,0,0,.28); pointer-events:auto; }
-/* 안의 내용은 흐림에서 또렷해지며 나타난다 */
-.layer { position:absolute; top:0; left:50%; height:100%; translate:-50% 0; opacity:0; filter:blur(8px); scale:.9; transition:opacity .15s, filter .2s, scale .3s; }
-.layer.banner { width:min(380px,94vw); }
-.layer.ask { width:min(390px,94vw); }
-#island.banner .layer.banner, #island.ask .layer.ask { opacity:1; filter:none; scale:1; transition:opacity .25s .1s, filter .3s .1s, scale .45s .08s var(--morph); }
+#island { position:fixed; z-index:30; top:max(10px, env(safe-area-inset-top)); left:0; right:0; margin-inline:auto; width:min(380px,94vw); height:76px; background:#000; border-radius:38px; overflow:hidden; color:#fff; pointer-events:none;
+  box-shadow:0 14px 40px rgba(0,0,0,.28); transform-origin:50% 0; will-change:scale, opacity; transition:opacity .2s, scale .45s var(--morph), visibility 0s; }
+/* 크기는 움직이지 않는다(떨림 방지). 나타날 때는 확대와 투명도만 */
+#island.idle { opacity:0; scale:.5; visibility:hidden; transition:opacity .2s, scale .25s ease-in, visibility 0s .25s; }
+#island[data-shape="ask"] { width:min(390px,94vw); height:92px; border-radius:46px; }
+#island.ask { pointer-events:auto; }
+
+.layer { position:absolute; inset:0; opacity:0; transition:opacity .15s; }
+#island[data-shape="banner"] .layer.banner, #island[data-shape="ask"] .layer.ask { opacity:1; }
+
 .layer.banner { display:flex; align-items:center; gap:14px; padding:0 20px; white-space:nowrap; }
 .layer.banner > div { min-width:0; overflow:hidden; }
 .layer.banner b, .layer.banner small { display:block; overflow:hidden; text-overflow:ellipsis; }

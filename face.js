@@ -71,6 +71,7 @@ const Face = (() => {
   function show(state) {
     clearTimeout(bannerTimer);
     island.className = state;
+    if (state !== 'idle') island.dataset.shape = state;   // 사라질 때도 모양은 그대로
     dim();
   }
   const dim = () => document.body.classList.toggle('scanning', !!scan.className || island.className === 'ask');

@@ -127,7 +127,7 @@ async function showHome(wait = false) {
     const el = $('.hello', app);
     el.textContent = words[i++ % words.length];
     el.getAnimations().forEach(a => { a.cancel(); a.play(); });
-  }, 3000));
+  }, 10000));
 
   if (!db.accounts.length) { Face.stop(); return hint('위의 추가를 눌러 부모 계정부터 만들어 주세요'); }
   try { await Face.start(); }

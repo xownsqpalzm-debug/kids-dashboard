@@ -136,3 +136,16 @@ body.dark #modal { background:rgba(0,0,0,.55); }
 body.dark #island { box-shadow:0 0 0 1px #3a3a3c, 0 14px 40px rgba(0,0,0,.6); }
 body.dark::before, body.dark::after { opacity:.6; }
 #dim { position:fixed; inset:0; z-index:50; background:#000; opacity:0; pointer-events:none; transition:opacity 2s; }
+
+/* ---------- 자녀 첫 화면의 네모 세 칸 ---------- */
+.tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; padding-top:12vh; }
+.tile { aspect-ratio:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; padding:8px; border-radius:28px; background:var(--card); color:var(--ink); box-shadow:0 8px 28px rgba(0,0,0,.08); animation:rise .6s var(--spring) backwards; }
+.tile:nth-child(2) { animation-delay:.07s; }
+.tile:nth-child(3) { animation-delay:.14s; }
+.tile svg { width:38%; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; stroke:var(--blue); }
+.tile.out-go svg { stroke:#ff8a1f; }
+.tile.todo svg { stroke:#1fae4b; }
+.tile b { font-size:clamp(1rem,4.5vw,1.3rem); word-break:keep-all; }
+.tile small { color:var(--sub); font-weight:500; font-size:.8rem; word-break:keep-all; }
+.photo { width:72px; height:72px; flex:none; object-fit:cover; border-radius:16px; }
+.note .new { background:var(--red); color:#fff; font-size:.75rem; font-weight:700; border-radius:999px; padding:3px 9px; }

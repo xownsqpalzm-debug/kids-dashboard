@@ -6,6 +6,7 @@ const app = document.getElementById('app');
 const modal = document.getElementById('modal');
 
 let db = JSON.parse(localStorage.getItem(KEY) || 'null') || { accounts: [], notes: [] };
+db.visits ||= [];   // 출입·외출 기록
 let user = null;       // 지금 로그인한 계정
 let screen = 0;        // 화면이 바뀌면 올라가서, 예전 화면의 반복 작업이 멈춘다
 let busy = false;      // 얼굴 확인·비밀번호 창이 떠 있는 동안
@@ -136,9 +137,14 @@ async function verify(account, title) {
       }
     } catch (e) { console.warn(e); }
     if (mine !== screen) return false;
-    if (ok) { await Face.success('확인했어요'); return mine === screen; }
+    if (ok) {
+      const photo = Face.snapshot();
+      await Face.success('확인했어요');
+      return mine === screen && { how: 'face', photo };
+    }
     Face.hide();
-    return !!(await askPin([account], '얼굴을 못 알아봤어요')) && mine === screen;
+    if (!await askPin([account], '얼굴을 못 알아봤어요') || mine !== screen) return false;
+    return { how: 'pin', photo: Face.snapshot() };
   } finally { busy = false; }
 }
 
@@ -232,10 +238,10 @@ function enter(account) {
   go();
   user = account;
   if (account.role === 'parent') {
+    const n = db.notes.filter(x => x.status === 'pending').length + db.visits.filter(v => !v.seen).length;
     showParent();
-    const n = db.notes.filter(x => x.status === 'pending').length;
-    if (n) Face.toast(`새 알림 ${n}개`, '확인하고 승인해 주세요', '🔔');
-  } else showChild();
+    if (n) Face.toast(`새 알림 ${n}개`, '확인해 주세요', '🔔');
+  } else showMenu();
   watchPresence();
 }
 
@@ -262,15 +268,50 @@ const todayNote = id => db.notes.find(n => n.childId === id && n.date === today(
 const dateText = () => new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
 const CHECK = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M27 52 L44 68 L74 36"/></svg>';
 
-function header(title) {
-  return `<header class="top"><div><small>${dateText()}</small><h1>${esc(title)}</h1></div><button class="gray out">로그아웃</button></header>`;
+function header(title, back = false) {
+  return `<header class="top"><div><small>${dateText()}</small><h1>${esc(title)}</h1></div><div class="row">${back ? '<button class="gray back">뒤로</button>' : ''}<button class="gray out">로그아웃</button></div></header>`;
+}
+const timeText = () => new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+const VISIT = {
+  in: { tile: '출입', done: '들어왔어요', icon: '<path d="M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5M4 12h11M11 8l4 4-4 4"/>' },
+  out: { tile: '외출', done: '나갔어요', icon: '<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5M9 12h11M16 8l4 4-4 4"/>' },
+};
+const icon = paths => `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+
+// 자녀가 들어오면 먼저 보이는 세 칸
+function showMenu() {
+  const note = todayNote(user.id);
+  app.innerHTML = `
+    ${header(`${user.name}님`)}
+    <div class="tiles">
+      <button class="tile in">${icon(VISIT.in.icon)}<b>${VISIT.in.tile}</b><small>집에 왔어요</small></button>
+      <button class="tile out-go">${icon(VISIT.out.icon)}<b>${VISIT.out.tile}</b><small>밖에 나가요</small></button>
+      <button class="tile todo">${icon('<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8 12l3 3 5-6"/>')}<b>오늘 할 일</b><small>${!note ? '완료하기' : note.status === 'approved' ? '승인 완료' : '승인 기다림'}</small></button>
+    </div>`;
+  $('.out', app).onclick = () => showHome(true);
+  $('.in', app).onclick = () => visit('in');
+  $('.out-go', app).onclick = () => visit('out');
+  $('.todo', app).onclick = showChild;
+}
+
+// 얼굴을 한 번 더 확인하고 부모에게 시각과 사진을 남긴다
+async function visit(type) {
+  const who = user;
+  if (busy) return;
+  const proof = await verify(who, '본인 확인');
+  if (!proof || user !== who) return;
+  const time = timeText();
+  db.visits.unshift({ id: newId(), type, childId: who.id, name: who.name, date: today(), time, photo: proof.photo, how: proof.how, seen: false });
+  db.visits = db.visits.slice(0, 50);
+  save();
+  Face.toast(`${time}에 ${VISIT[type].done}`, '부모님께 알렸어요', '🔔');
 }
 
 function showChild() {
   const note = todayNote(user.id);
   const state = !note ? 'ready' : note.status === 'approved' ? 'approved' : 'waiting';
   app.innerHTML = `
-    ${header(`${user.name}님`)}
+    ${header(`${user.name}님`, true)}
     <div class="stage ${state}">
       <button class="orb" ${state === 'ready' ? '' : 'disabled'} aria-label="오늘 일 완료">
         ${state === 'ready' ? '<span>오늘 일<br>완료</span>' : CHECK}
@@ -279,10 +320,11 @@ function showChild() {
       <p class="status">${state === 'ready' ? '얼굴을 확인하고 부모님께 알려요' : state === 'waiting' ? '승인을 기다려요' : `${esc(note.by)}님이 승인했어요`}</p>
     </div>`;
   $('.out', app).onclick = () => showHome(true);
+  $('.back', app).onclick = showMenu;
   $('.orb', app).onclick = async () => {
     const who = user;
     if (busy || todayNote(who.id) || !await verify(who, '본인 확인') || user !== who) return;
-    const time = new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+    const time = timeText();
     db.notes.unshift({ id: newId(), childId: who.id, name: who.name, date: today(), time, status: 'pending' });
     db.notes = db.notes.slice(0, 100);
     save();
@@ -301,8 +343,17 @@ function showParent() {
     </article>`;
   const pending = db.notes.filter(n => n.status === 'pending');
   const done = db.notes.filter(n => n.status === 'approved').slice(0, 10);
+  const visits = db.visits.slice(0, 20);
+  const visitCard = v => `
+    <article class="card note">
+      ${v.photo ? `<img class="photo" src="${v.photo}" alt="${esc(v.name)}님 사진">` : `<span class="avatar small">${esc(v.name.slice(0, 1))}</span>`}
+      <div><b>${esc(v.name)}님이 ${VISIT[v.type].done}</b><small>${esc(v.date)} ${esc(v.time)}${v.how === 'pin' ? ' · 비밀번호로 확인' : ''}</small></div>
+      ${v.seen ? '' : '<span class="new">새</span>'}
+    </article>`;
   app.innerHTML = `
     ${header(`${user.name}님`)}
+    <h2>출입 기록</h2>
+    <div class="list">${visits.map(visitCard).join('') || '<p class="card empty">출입 기록이 없어요</p>'}</div>
     <h2>새 알림 ${pending.length}</h2>
     <div class="list">${pending.map(card).join('') || '<p class="card empty">새 알림이 없어요</p>'}</div>
     ${done.length ? `<h2>승인한 일</h2><div class="list">${done.map(card).join('')}</div>` : ''}
@@ -313,6 +364,9 @@ function showParent() {
         <div><b>${esc(a.name)}</b><small>${a.role === 'parent' ? '부모' : '자녀'}</small></div>
         ${lastParent(a) ? '' : `<button class="gray del" data-del="${a.id}">삭제</button>`}
       </article>`).join('')}</div>`;
+  // 이번에 본 것은 다음부터 "새" 표시를 뺀다
+  db.visits.forEach(v => { v.seen = true; });
+  save();
   app.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => removeAccount(db.accounts.find(a => a.id === b.dataset.del)); });
   $('.out', app).onclick = () => showHome(true);
   app.querySelectorAll('[data-id]').forEach(b => {
@@ -347,6 +401,7 @@ async function removeAccount(account) {
   if (!yes || user !== who || !await verify(who, '삭제 확인') || user !== who) return;
   db.accounts = db.accounts.filter(a => a.id !== account.id);
   db.notes = db.notes.filter(n => n.childId !== account.id);
+  db.visits = db.visits.filter(v => v.childId !== account.id);
   save();
   if (account.id === who.id) showHome(true);
   else showParent();

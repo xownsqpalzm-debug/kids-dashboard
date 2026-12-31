@@ -18,7 +18,7 @@ input, select { font:inherit; width:100%; padding:14px 16px; border:1px solid #d
 .card { background:var(--card); border-radius:22px; padding:18px; box-shadow:0 2px 16px rgba(0,0,0,.05); }
 
 .avatar { border-radius:50%; display:grid; place-items:center; color:#fff; background:linear-gradient(135deg,#64d2ff,#0071e3); }
-.bar { position:fixed; top:max(10px, env(safe-area-inset-top)); right:16px; animation:rise .6s var(--spring) backwards; }
+.bar { display:flex; gap:8px; position:fixed; top:max(10px, env(safe-area-inset-top)); right:16px; animation:rise .6s var(--spring) backwards; }
 .greet { min-height:70dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; }
 .greet .hello { word-break:keep-all; font-size:clamp(2.2rem,9vw,3.6rem); font-weight:700; letter-spacing:-.03em; animation:rise .6s ease both; }
 .greet .hint { color:var(--sub); }
@@ -125,3 +125,14 @@ body::before, body::after { content:''; position:fixed; z-index:-1; width:90vmax
 body::before { top:-40vmax; left:-35vmax; background:radial-gradient(closest-side,rgba(10,132,255,.34),rgba(10,132,255,0)); animation:drift 14s ease-in-out infinite alternate; }
 body::after { bottom:-42vmax; right:-35vmax; background:radial-gradient(closest-side,rgba(191,90,242,.30),rgba(255,120,170,.12) 55%,rgba(255,120,170,0)); animation:drift 18s ease-in-out infinite alternate-reverse; }
 @keyframes drift { to { transform:translate(14vmax,9vmax) scale(1.15); } }
+
+/* ---------- 다크 모드(밤 9시~아침 6시)·밝기 ---------- */
+body { transition:background-color 1s, color 1s; }
+body.dark { --bg:#000; --card:#1c1c1e; --ink:#f5f5f7; --sub:#98989f; color-scheme:dark; }
+body.dark button.gray { background:#2c2c2e; }
+body.dark button.danger { background:var(--red); }
+body.dark #modal .box, body.dark input { background:#1c1c1e; color:var(--ink); border-color:#3a3a3c; }
+body.dark #modal { background:rgba(0,0,0,.55); }
+body.dark #island { box-shadow:0 0 0 1px #3a3a3c, 0 14px 40px rgba(0,0,0,.6); }
+body.dark::before, body.dark::after { opacity:.6; }
+#dim { position:fixed; inset:0; z-index:50; background:#000; opacity:0; pointer-events:none; transition:opacity 2s; }

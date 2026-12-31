@@ -121,5 +121,19 @@ const Face = (() => {
     });
   }
 
-  return { start, stop, present, read, isOwner, open, hide, toast, success, askLogout, sleep };
+  // 카메라에 비친 방 밝기 0(캄캄)~1(환함). 카메라가 없으면 null
+  const meter = document.createElement('canvas');
+  meter.width = 32;
+  meter.height = 24;
+  const pen = meter.getContext('2d', { willReadFrequently: true });
+  function light() {
+    if (!ready()) return null;
+    pen.drawImage(video, 0, 0, 32, 24);
+    const p = pen.getImageData(0, 0, 32, 24).data;
+    let sum = 0;
+    for (let i = 0; i < p.length; i += 4) sum += p[i] * .299 + p[i + 1] * .587 + p[i + 2] * .114;
+    return sum / (32 * 24 * 255);
+  }
+
+  return { light, start, stop, present, read, isOwner, open, hide, toast, success, askLogout, sleep };
 })();

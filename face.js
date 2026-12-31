@@ -7,7 +7,7 @@ const Face = (() => {
   const video = document.getElementById('video');
   const island = document.getElementById('island');
   const text = document.getElementById('islandText');
-  let stream = null, starting = null, loading = null, pillTimer = 0;
+  let stream = null, starting = null, loading = null, bannerTimer = 0, askTimer = 0, askDone = null;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const options = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
@@ -65,23 +65,59 @@ const Face = (() => {
     return mine < MATCH && everyone.every(a => a.id === account.id || !a.faces.length || distance(a.faces, descriptor) > mine);
   }
 
-  function show(state, message) {
-    clearTimeout(pillTimer);
-    island.className = state;
-    text.textContent = message || '';
-    document.body.classList.toggle('scanning', state.startsWith('open'));
+  const $ = id => document.getElementById(id);
+  // 평소 모양: 로그인 중이면 이름이 보이는 작은 알약, 아니면 빈 알약
+  let base = 'idle';
+  function show(state) {
+    clearTimeout(bannerTimer);
+    if (island.className !== state) {
+      island.className = state;
+      // 모양이 바뀔 때 살짝 튕긴다
+      island.animate([{ scale: '.94 1.06' }, { scale: '1.03 .97' }, { scale: '1' }], { duration: 460, easing: 'ease-out' });
+    }
+    document.body.classList.toggle('scanning', state.startsWith('open') || state === 'ask');
   }
-  const open = message => show('open', message);
-  const hide = () => show('', '');
-  function toast(message) {
-    show('pill', message);
-    pillTimer = setTimeout(hide, 3000);
+  function live(name) {
+    base = name ? 'live' : 'idle';
+    $('liveName').textContent = name || '';
+  }
+  function open(message) {
+    text.textContent = message;
+    show('open');
+  }
+  function hide() {
+    if (askDone) askDone(true);
+    text.textContent = '';
+    show(base);
+  }
+  function toast(title, sub = '', icon = '✓') {
+    $('bannerTitle').textContent = title;
+    $('bannerSub').textContent = sub;
+    $('bannerIcon').textContent = icon;
+    show('banner');
+    bannerTimer = setTimeout(() => show(base), 3200);
   }
   async function success(message) {
-    show('open success', message);
-    await sleep(1200);
+    text.textContent = message;
+    show('open success');
+    await sleep(1400);
     hide();
   }
+  // 로그아웃을 묻는다. 5초 안에 취소를 누르면 true
+  function askLogout() {
+    return new Promise(resolve => {
+      const end = Date.now() + 5000;
+      askDone = stay => { askDone = null; clearInterval(askTimer); show(base); resolve(stay); };
+      $('askCount').textContent = 5;
+      show('ask');
+      askTimer = setInterval(() => {
+        const left = Math.ceil((end - Date.now()) / 1000);
+        if (left <= 0) askDone(false);
+        else $('askCount').textContent = left;
+      }, 200);
+      $('askCancel').onclick = () => askDone && askDone(true);
+    });
+  }
 
-  return { start, stop, present, read, isOwner, open, hide, toast, success, sleep };
+  return { start, stop, present, read, isOwner, open, hide, live, toast, success, askLogout, sleep };
 })();

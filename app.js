@@ -5,7 +5,7 @@ const KEY = 'kidsDashboard';
 const app = document.getElementById('app');
 const modal = document.getElementById('modal');
 
-let db = JSON.parse(localStorage.getItem(KEY) || 'null') || { accounts: [], todos: {}, notes: [] };
+let db = JSON.parse(localStorage.getItem(KEY) || 'null') || { accounts: [], notes: [] };
 let user = null;       // 지금 로그인한 계정
 let screen = 0;        // 화면이 바뀌면 올라가서, 예전 화면의 반복 작업이 멈춘다
 let busy = false;      // 얼굴 확인·비밀번호 창이 떠 있는 동안
@@ -22,6 +22,7 @@ function go() {
   screen++;
   timers.forEach(clearInterval);
   timers = [];
+  Face.live(null);
   Face.hide();
   closeModal();
 }
@@ -102,94 +103,99 @@ async function verify(account, title) {
   } finally { busy = false; }
 }
 
-// ---------- 계정 화면 ----------
-function showAccounts() {
+// ---------- 첫 화면 ----------
+// 카메라를 늘 켜 두고, 등록된 얼굴이 다가오면 바로 들어간다
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? '좋은 아침입니다' : h < 18 ? '좋은 오후입니다' : '좋은 저녁입니다'; };
+
+// wait: 로그아웃 직후에는 얼굴이 한 번 사라진 뒤에 다시 인식한다
+async function showHome(wait = false) {
   go();
   user = null;
-  Face.stop();
-  app.innerHTML = `
-    <h1>누구세요?</h1>
-    <div class="accounts">
-      ${db.accounts.map(a => {
-        const n = a.role === 'parent' ? db.notes.filter(x => x.status === 'pending').length : 0;
-        return `<button class="account ${a.role}" data-id="${a.id}">
-          ${n ? `<span class="badge">${n}</span>` : ''}
-          <span class="avatar">${esc(a.name.slice(0, 1))}</span>${esc(a.name)}<small>${a.role === 'parent' ? '부모' : '자녀'}</small></button>`;
-      }).join('')}
-      <button class="account add"><span class="avatar">+</span>계정 추가<small>&nbsp;</small></button>
-    </div>`;
-  app.querySelectorAll('.account[data-id]').forEach(b => { b.onclick = () => greet(db.accounts.find(a => a.id === b.dataset.id)); });
-  $('.add', app).onclick = addAccount;
-}
-
-// 인사말을 띄워 두고, 얼굴이 다가오면 아일랜드가 열려 바로 인식한다
-async function greet(account) {
-  go();
   const mine = screen;
-  const h = new Date().getHours();
-  const words = ['안녕하세요', '환영합니다', h < 12 ? '좋은 아침이에요' : h < 18 ? '좋은 오후에요' : '좋은 저녁이에요'];
+  const words = () => [greeting(), '환영합니다', '안녕하세요'];
   app.innerHTML = `
+    <div class="bar"><button class="gray add">+ 추가</button></div>
     <div class="greet">
-      <p class="hello">${words[0]}</p>
-      <p>${esc(account.name)}님</p>
-      <p class="hint">카메라 가까이 와 주세요</p>
-      <div class="row"><button class="gray back">뒤로</button><button class="plain pin">비밀번호로 들어가기</button></div>
+      <p class="hello">${greeting()}</p>
+      <p class="hint"></p>
     </div>`;
+  const hint = message => { $('.hint', app).textContent = message; };
+  $('.add', app).onclick = addAccount;
   let i = 0;
   timers.push(setInterval(() => {
     const el = $('.hello', app);
-    el.textContent = words[++i % words.length];
+    el.textContent = words()[++i % 3];
     el.getAnimations().forEach(a => { a.cancel(); a.play(); });
-  }, 2500));
+  }, 3000));
 
-  const byPin = async () => {
-    busy = true;
-    Face.hide();
-    const ok = await askPin([account], `${account.name}님 비밀번호`);
-    busy = false;
-    if (ok) enter(account);
-    else showAccounts();
-  };
-  let usingPin = false;
-  $('.back', app).onclick = showAccounts;
-  $('.pin', app).onclick = () => { usingPin = true; byPin(); };
-
+  if (!db.accounts.length) { Face.stop(); return hint('위의 추가를 눌러 부모 계정부터 만들어 주세요'); }
+  Face.live('얼굴 인식 중');
+  Face.hide();
   try { await Face.start(); }
   catch (e) {
     console.warn(e);
-    if (mine === screen && !usingPin) { $('.hint', app).textContent = '카메라를 켤 수 없어요'; byPin(); }
-    return;
+    if (mine !== screen) return;
+    Face.live(null);
+    Face.hide();
+    hint(cameraReason(e));
+    return byPin(mine);
   }
-  if (mine !== screen) { if (!user) Face.stop(); return; }
+  if (mine !== screen) return;
 
-  let hits = 0, since = 0, lost = 0;
-  while (mine === screen && !usingPin) {
-    const r = await Face.read().catch(() => null);
-    if (mine !== screen || usingPin) return;
-    if (r && r.near) {
-      since ||= Date.now();
-      lost = 0;
-      Face.open('얼굴 확인 중');
-      hits = Face.isOwner(account, db.accounts, r.descriptor) ? hits + 1 : 0;
-      if (hits >= 2) {
-        await Face.success(`${account.name}님, 반가워요`);
-        if (mine === screen && !usingPin) enter(account);
-        return;
-      }
-      if (Date.now() - since > 6000) return byPin();
-    } else if (since && ++lost > 6) {
-      since = hits = lost = 0;
-      Face.hide();
-    }
+  let armed = !wait, who = null, hits = 0, since = 0, gone = 0;
+  hint(armed ? '얼굴을 가까이 대 주세요' : '다시 들어오려면 잠깐 비켜 주세요');
+  while (mine === screen) {
     await Face.sleep(150);
+    if (busy || !modal.hidden || document.hidden) continue;
+    const r = await Face.read().catch(() => null);
+    if (mine !== screen) return;
+    if (busy || !modal.hidden) continue;
+    if (!r || !r.near) {
+      gone ||= Date.now();
+      if (Date.now() - gone > 900) {   // 잠깐 안 보인 것은 넘어간다
+        armed = true;
+        hint('얼굴을 가까이 대 주세요');
+        if (since) { Face.hide(); who = null; since = hits = 0; }   // 열려 있던 창만 닫는다
+      }
+      continue;
+    }
+    gone = 0;
+    if (!armed) continue;
+    since ||= Date.now();
+    Face.open('얼굴 확인 중');
+    const found = db.accounts.find(a => Face.isOwner(a, db.accounts, r.descriptor));
+    hits = found && found === who ? hits + 1 : found ? 1 : 0;
+    who = found;
+    if (hits >= 2) {
+      await Face.success(`${who.name}님, 반가워요`);
+      if (mine === screen) enter(who);
+      return;
+    }
+    if (Date.now() - since > 6000) return byPin(mine);
   }
+}
+
+// 얼굴을 못 알아보면 비밀번호로
+async function byPin(mine) {
+  Face.hide();
+  busy = true;
+  const account = await askPin(db.accounts, '비밀번호로 들어가기');
+  busy = false;
+  if (mine !== screen) return;
+  if (account) enter(account);
+  else showHome(true);
 }
 
 function enter(account) {
   go();
   user = account;
-  if (account.role === 'parent') showParent();
-  else showChild();
+  Face.live(account.name);
+  Face.hide();
+  if (account.role === 'parent') {
+    showParent();
+    const n = db.notes.filter(x => x.status === 'pending').length;
+    if (n) Face.toast(`새 알림 ${n}개`, '확인하고 승인해 주세요', '🔔');
+  } else showChild();
   watchPresence();
 }
 
@@ -204,113 +210,89 @@ async function watchPresence() {
     if (busy || document.hidden || !modal.hidden) { seen = Date.now(); continue; }
     if (await Face.present().catch(() => true)) seen = Date.now();
     else if (user === who && !busy && modal.hidden && Date.now() - seen > 3000) {
-      const stay = await askLogout();
+      const stay = await Face.askLogout();
       if (user !== who) return;
-      if (!stay) return showAccounts();
+      if (!stay) return showHome(true);
       seen = Date.now() + 10000;   // 취소 뒤 바로 다시 묻지 않는다
     }
   }
 }
-// 5초 안에 취소를 누르면 true
-function askLogout() {
-  return new Promise(resolve => {
-    const box = openModal(`<h3>로그아웃 할까요?</h3><p class="count">5</p><p>얼굴이 안 보여요</p><button class="no">취소</button>`);
-    const end = Date.now() + 5000;
-    const done = stay => { clearInterval(t); closeModal(); resolve(stay); };
-    const t = setInterval(() => {
-      const left = Math.ceil((end - Date.now()) / 1000);
-      if (!box.isConnected) return done(true);
-      if (left <= 0) return done(false);
-      $('.count', box).textContent = left;
-    }, 200);
-    $('.no', box).onclick = () => done(true);
-  });
-}
-
 // ---------- 자녀 화면 ----------
-function todayList(id) {
-  if (!db.todos[id] || db.todos[id].date !== today()) db.todos[id] = { date: today(), items: [] };
-  return db.todos[id];
-}
 const todayNote = id => db.notes.find(n => n.childId === id && n.date === today());
+const dateText = () => new Date().toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
+const CHECK = '<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M27 52 L44 68 L74 36"/></svg>';
+
+function header(title) {
+  return `<header class="top"><div><small>${dateText()}</small><h1>${esc(title)}</h1></div><button class="gray out">로그아웃</button></header>`;
+}
 
 function showChild() {
-  const list = todayList(user.id);
   const note = todayNote(user.id);
-  const allDone = list.items.length > 0 && list.items.every(t => t.done);
-  const sent = !!note && JSON.stringify(note.items) === JSON.stringify(list.items.map(t => t.text));
+  const state = !note ? 'ready' : note.status === 'approved' ? 'approved' : 'waiting';
   app.innerHTML = `
-    <div class="top"><h1>${esc(user.name)}님의 오늘</h1><button class="gray out">로그아웃</button></div>
-    <form class="row addrow"><input maxlength="60" placeholder="오늘 할 일 적기" autocomplete="off"><button>추가</button></form>
-    <h2>할 일</h2>
-    <div class="card">
-      ${list.items.map(t => `<div class="todo ${t.done ? 'done' : ''}" data-id="${t.id}"><input type="checkbox" ${t.done ? 'checked' : ''}><span>${esc(t.text)}</span><button type="button" aria-label="지우기">✕</button></div>`).join('') || '<p class="empty">아직 적은 일이 없어요</p>'}
-    </div>
-    <button class="big done-btn" ${allDone && !sent ? '' : 'disabled'}>오늘 일 완료</button>
-    <p class="status">${sent ? (note.status === 'approved' ? `✅ ${esc(note.by)}님이 승인했어요` : '부모님께 알렸어요. 승인을 기다려요') : allDone ? '' : '모두 체크하면 누를 수 있어요'}</p>`;
-
-  // 목록이 바뀌면 아직 승인 안 된 알림은 거두고 다시 보내게 한다
-  const changed = () => { db.notes = db.notes.filter(n => !(n.childId === user.id && n.date === today() && n.status === 'pending')); save(); showChild(); };
-  $('.out', app).onclick = showAccounts;
-  $('form', app).onsubmit = e => {
-    e.preventDefault();
-    const text = $('input', e.target).value.trim();
-    if (!text) return;
-    list.items.push({ id: newId(), text, done: false });
-    changed();
-    $('form input', app).focus();
-  };
-  app.querySelectorAll('.todo').forEach(row => {
-    const item = list.items.find(t => t.id === row.dataset.id);
-    $('input', row).onchange = e => { item.done = e.target.checked; changed(); };
-    $('button', row).onclick = () => { list.items = list.items.filter(t => t !== item); changed(); };
-  });
-  $('.done-btn', app).onclick = async () => {
+    ${header(`${user.name}님`)}
+    <div class="stage ${state}">
+      <button class="orb" ${state === 'ready' ? '' : 'disabled'} aria-label="오늘 일 완료">
+        ${state === 'ready' ? '<span>오늘 일<br>완료</span>' : CHECK}
+      </button>
+      <p class="headline">${state === 'ready' ? '다 했으면 눌러 주세요' : state === 'waiting' ? '부모님께 알렸어요' : '오늘도 잘했어요!'}</p>
+      <p class="status">${state === 'ready' ? '얼굴을 확인하고 부모님께 알려요' : state === 'waiting' ? '승인을 기다려요' : `${esc(note.by)}님이 승인했어요`}</p>
+    </div>`;
+  $('.out', app).onclick = () => showHome(true);
+  $('.orb', app).onclick = async () => {
     const who = user;
-    if (!await verify(who, '본인 확인') || user !== who) return;
-    db.notes.unshift({ id: newId(), childId: who.id, name: who.name, date: today(), items: list.items.map(t => t.text), status: 'pending' });
+    if (busy || todayNote(who.id) || !await verify(who, '본인 확인') || user !== who) return;
+    const time = new Date().toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' });
+    db.notes.unshift({ id: newId(), childId: who.id, name: who.name, date: today(), time, status: 'pending' });
     db.notes = db.notes.slice(0, 100);
     save();
     showChild();
-    Face.toast('🔔 부모님께 알림을 보냈어요');
+    Face.toast('알림을 보냈어요', '부모님이 승인하면 끝나요', '🔔');
   };
 }
 
 // ---------- 부모 화면 ----------
 function showParent() {
   const card = n => `
-    <div class="card note">
-      <b>${esc(n.name)}님이 할 일을 마쳤어요</b> <small>${esc(n.date)}</small>
-      <ul>${n.items.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-      ${n.status === 'pending' ? `<button data-id="${n.id}">승인</button>` : `<span class="ok">✅ ${esc(n.by)}님 승인</span>`}
-    </div>`;
+    <article class="card note" data-note="${n.id}">
+      <span class="avatar small">${esc(n.name.slice(0, 1))}</span>
+      <div><b>${esc(n.name)}님이 오늘 일을 마쳤어요</b><small>${esc(n.date)} ${esc(n.time || '')}${n.status === 'approved' ? ` · ${esc(n.by)}님 승인` : ''}</small></div>
+      ${n.status === 'pending' ? `<button data-id="${n.id}">승인</button>` : '<span class="ok">✓</span>'}
+    </article>`;
   const pending = db.notes.filter(n => n.status === 'pending');
   const done = db.notes.filter(n => n.status === 'approved').slice(0, 10);
   app.innerHTML = `
-    <div class="top"><h1>${esc(user.name)}님</h1><button class="gray out">로그아웃</button></div>
+    ${header(`${user.name}님`)}
     <h2>새 알림 ${pending.length}</h2>
-    ${pending.map(card).join('') || '<p class="card empty">새 알림이 없어요</p>'}
-    ${done.length ? `<h2>승인한 일</h2>${done.map(card).join('')}` : ''}`;
-  $('.out', app).onclick = showAccounts;
+    <div class="list">${pending.map(card).join('') || '<p class="card empty">새 알림이 없어요</p>'}</div>
+    ${done.length ? `<h2>승인한 일</h2><div class="list">${done.map(card).join('')}</div>` : ''}`;
+  $('.out', app).onclick = () => showHome(true);
   app.querySelectorAll('[data-id]').forEach(b => {
     b.onclick = async () => {
       const who = user;
-      if (!await verify(who, '승인 확인') || user !== who) return;
+      if (busy || !await verify(who, '승인 확인') || user !== who) return;
       const n = db.notes.find(x => x.id === b.dataset.id);
       n.status = 'approved';
       n.by = who.name;
       save();
+      b.closest('.note').classList.add('leave');
+      await Face.sleep(350);
+      if (user !== who) return;
       showParent();
-      Face.toast('승인했어요');
+      Face.toast('승인했어요', `${n.name}님에게 보여요`);
     };
   });
-  if (pending.length) Face.toast(`🔔 새 알림 ${pending.length}개`);
 }
 
 // ---------- 계정 추가 ----------
 async function addAccount() {
   // 부모가 있으면 부모만 계정을 만들 수 있다 (자녀가 부모 계정을 새로 만들어 스스로 승인하지 못하게)
-  if (parents().length && !await askPin(parents(), '부모님 비밀번호')) return;
+  if (parents().length) {
+    busy = true;
+    const parent = await askPin(parents(), '부모님 비밀번호');
+    busy = false;
+    if (!parent) return;
+  }
   go();
   const mine = screen;
   const box = openModal(`
@@ -322,7 +304,7 @@ async function addAccount() {
     <p class="err"></p>
     <button class="ok">얼굴 등록</button>
     <button class="plain no">취소</button>`);
-  $('.no', box).onclick = showAccounts;
+  $('.no', box).onclick = () => showHome(true);
   $('.ok', box).onclick = async () => {
     const name = $('.name', box).value.trim();
     const role = $('.role', box).value;
@@ -336,7 +318,7 @@ async function addAccount() {
     const { faces, reason } = await capture(mine);
     if (mine !== screen) return;
     if (!faces) {
-      showAccounts();
+      showHome(true);
       const fail = openModal(`<h3>얼굴 등록을 못 했어요</h3><p>${esc(reason)}</p><button>확인</button>`);
       $('button', fail).onclick = closeModal;
       return;
@@ -345,7 +327,8 @@ async function addAccount() {
     db.accounts.push({ id: newId(), name, role, salt, hash: await hash(pin, salt), faces });
     save();
     await Face.success('등록했어요');
-    showAccounts();
+    showHome(true);
+    Face.toast(`${name}님 계정을 만들었어요`, '이제 얼굴을 대면 들어와요');
   };
 }
 // 얼굴 5장 분량의 숫자를 모은다. 60초 동안 한 장도 늘지 않으면 이유를 돌려준다
@@ -378,4 +361,4 @@ function cameraReason(e) {
   return `오류: ${e.name || ''} ${e.message || e}`;
 }
 
-showAccounts();
+showHome();

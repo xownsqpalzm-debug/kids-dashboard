@@ -333,11 +333,12 @@ async function addAccount() {
       : pin !== $('.pin2', box).value ? '비밀번호 두 개가 달라요' : '';
     if (err) { $('.err', box).textContent = err; return; }
     closeModal();
-    const faces = await capture(mine);
+    const { faces, reason } = await capture(mine);
     if (mine !== screen) return;
     if (!faces) {
       showAccounts();
-      Face.toast('얼굴 등록을 못 했어요');
+      const fail = openModal(`<h3>얼굴 등록을 못 했어요</h3><p>${esc(reason)}</p><button>확인</button>`);
+      $('button', fail).onclick = closeModal;
       return;
     }
     const salt = newId();
@@ -347,26 +348,34 @@ async function addAccount() {
     showAccounts();
   };
 }
-// 얼굴 5장 분량의 숫자를 모은다. 30초 안에 못 모으면 null
+// 얼굴 5장 분량의 숫자를 모은다. 60초 동안 한 장도 늘지 않으면 이유를 돌려준다
 async function capture(mine) {
+  let faces = [], last = '얼굴을 보여 주세요';
   try {
     Face.open('카메라를 켜는 중');
     await Face.start();
-    const faces = [];
-    const until = Date.now() + 30000;
+    Face.open('준비하는 중');
+    let until = Date.now() + 60000;
     while (faces.length < 5 && Date.now() < until && mine === screen) {
       const r = await Face.read();
-      if (!r) Face.open('얼굴을 보여 주세요');
-      else if (r.count > 1) Face.open('한 사람만 나와 주세요');
-      else if (!r.near) Face.open('조금 더 가까이 와 주세요');
-      else { faces.push(r.descriptor); Face.open(`고개를 살짝 움직여요 ${faces.length}/5`); }
+      if (!r) Face.open(last = '얼굴을 보여 주세요');
+      else if (r.count > 1) Face.open(last = '한 사람만 나와 주세요');
+      else if (!r.near) Face.open(last = '조금 더 가까이 와 주세요');
+      else { faces.push(r.descriptor); until = Date.now() + 60000; Face.open(`고개를 살짝 움직여요 ${faces.length}/5`); }
       await Face.sleep(400);
     }
-    return faces.length === 5 ? faces : null;
+    return faces.length === 5 ? { faces } : { reason: `시간이 지났어요 (${faces.length}/5). 마지막 안내: ${last}` };
   } catch (e) {
     console.warn(e);
-    return null;
+    return { reason: cameraReason(e) };
   }
+}
+function cameraReason(e) {
+  if (!navigator.mediaDevices) return '이 브라우저에서는 카메라를 쓸 수 없어요. 사파리나 크롬에서 열어 주세요';
+  if (e.name === 'NotAllowedError') return '카메라 권한이 꺼져 있어요. 브라우저 설정에서 카메라를 허용해 주세요';
+  if (e.name === 'NotFoundError') return '카메라를 찾지 못했어요';
+  if (e.name === 'NotReadableError') return '다른 앱이 카메라를 쓰고 있어요';
+  return `오류: ${e.name || ''} ${e.message || e}`;
 }
 
 showAccounts();

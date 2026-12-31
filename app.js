@@ -109,9 +109,11 @@ const greeting = () => { const h = new Date().getHours(); return h < 12 ? '좋�
 // wait: 로그아웃 직후에는 얼굴이 한 번 사라진 뒤에 다시 인식한다
 async function showHome(wait = false) {
   go();
+  const left = wait && user ? user.id : null;   // 방금 로그아웃한 사람
   user = null;
   const mine = screen;
-  const words = () => [greeting(), '환영합니다', '안녕하세요'];
+  // 100가지 문구를 섞어서 하나씩. 한 바퀴 돌기 전에는 안 겹친다
+  const words = PHRASES.map(w => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   app.innerHTML = `
     <div class="bar"><button class="gray add">+ 추가</button></div>
     <div class="greet">
@@ -123,7 +125,7 @@ async function showHome(wait = false) {
   let i = 0;
   timers.push(setInterval(() => {
     const el = $('.hello', app);
-    el.textContent = words()[++i % 3];
+    el.textContent = words[i++ % words.length];
     el.getAnimations().forEach(a => { a.cancel(); a.play(); });
   }, 3000));
 
@@ -155,7 +157,11 @@ async function showHome(wait = false) {
       continue;
     }
     gone = 0;
-    if (!armed) continue;
+    if (!armed) {
+      // 다른 사람이 바로 오면 기다리지 않는다
+      if (!left || !db.accounts.some(a => a.id !== left && Face.isOwner(a, db.accounts, r.descriptor))) continue;
+      armed = true;
+    }
     since ||= Date.now();
     Face.open('얼굴 확인 중');
     const found = db.accounts.find(a => Face.isOwner(a, db.accounts, r.descriptor));
@@ -258,7 +264,15 @@ function showParent() {
     ${header(`${user.name}님`)}
     <h2>새 알림 ${pending.length}</h2>
     <div class="list">${pending.map(card).join('') || '<p class="card empty">새 알림이 없어요</p>'}</div>
-    ${done.length ? `<h2>승인한 일</h2><div class="list">${done.map(card).join('')}</div>` : ''}`;
+    ${done.length ? `<h2>승인한 일</h2><div class="list">${done.map(card).join('')}</div>` : ''}
+    <h2>계정</h2>
+    <div class="list">${db.accounts.map(a => `
+      <article class="card note">
+        <span class="avatar small">${esc(a.name.slice(0, 1))}</span>
+        <div><b>${esc(a.name)}</b><small>${a.role === 'parent' ? '부모' : '자녀'}</small></div>
+        ${lastParent(a) ? '' : `<button class="gray del" data-del="${a.id}">삭제</button>`}
+      </article>`).join('')}</div>`;
+  app.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => removeAccount(db.accounts.find(a => a.id === b.dataset.del)); });
   $('.out', app).onclick = () => showHome(true);
   app.querySelectorAll('[data-id]').forEach(b => {
     b.onclick = async () => {
@@ -275,6 +289,27 @@ function showParent() {
       Face.toast('승인했어요', `${n.name}님에게 보여요`);
     };
   });
+}
+
+// ---------- 계정 삭제 (부모 화면에서만) ----------
+// 자녀가 남아 있으면 마지막 부모는 지울 수 없다
+const lastParent = a => a.role === 'parent' && parents().length === 1 && db.accounts.some(x => x.role === 'child');
+
+async function removeAccount(account) {
+  const who = user;
+  const yes = await new Promise(resolve => {
+    const box = openModal(`<h3>${esc(account.name)}님 계정을 지울까요?</h3><p>얼굴과 알림 기록이 지워지고 되돌릴 수 없어요</p><button class="danger ok">삭제</button><button class="plain no">취소</button>`);
+    const done = v => { closeModal(); resolve(v); };
+    $('.ok', box).onclick = () => done(true);
+    $('.no', box).onclick = () => done(false);
+  });
+  if (!yes || user !== who || !await verify(who, '삭제 확인') || user !== who) return;
+  db.accounts = db.accounts.filter(a => a.id !== account.id);
+  db.notes = db.notes.filter(n => n.childId !== account.id);
+  save();
+  if (account.id === who.id) showHome(true);
+  else showParent();
+  Face.toast(`${account.name}님 계정을 지웠어요`);
 }
 
 // ---------- 계정 추가 ----------
@@ -328,16 +363,16 @@ async function addAccount() {
 async function capture(mine) {
   let faces = [], last = '얼굴을 보여 주세요';
   try {
-    Face.open('카메라를 켜는 중');
+    Face.open('카메라를 켜는 중', true);
     await Face.start();
-    Face.open('준비하는 중');
+    Face.open('준비하는 중', true);
     let until = Date.now() + 60000;
     while (faces.length < 5 && Date.now() < until && mine === screen) {
       const r = await Face.read();
-      if (!r) Face.open(last = '얼굴을 보여 주세요');
-      else if (r.count > 1) Face.open(last = '한 사람만 나와 주세요');
-      else if (!r.near) Face.open(last = '조금 더 가까이 와 주세요');
-      else { faces.push(r.descriptor); until = Date.now() + 60000; Face.open(`고개를 살짝 움직여요 ${faces.length}/5`); }
+      if (!r) Face.open(last = '얼굴을 보여 주세요', true);
+      else if (r.count > 1) Face.open(last = '한 사람만 나와 주세요', true);
+      else if (!r.near) Face.open(last = '조금 더 가까이 와 주세요', true);
+      else { faces.push(r.descriptor); until = Date.now() + 60000; Face.open(`고개를 살짝 움직여요 ${faces.length}/5`, true); }
       await Face.sleep(400);
     }
     return faces.length === 5 ? { faces } : { reason: `시간이 지났어요 (${faces.length}/5). 마지막 안내: ${last}` };

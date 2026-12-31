@@ -6,6 +6,7 @@ const Face = (() => {
   const NEAR = 0.22;    // 얼굴 폭 / 화면 폭. 이보다 크면 "다가왔다"
   const video = document.getElementById('video');
   const island = document.getElementById('island');
+  const scan = document.getElementById('scan');
   const text = document.getElementById('islandText');
   let stream = null, starting = null, loading = null, bannerTimer = 0, askTimer = 0, askDone = null;
 
@@ -70,26 +71,35 @@ const Face = (() => {
   function show(state) {
     clearTimeout(bannerTimer);
     island.className = state;
-    document.body.classList.toggle('scanning', state.startsWith('open') || state === 'ask');
+    dim();
   }
-  function open(message) {
+  const dim = () => document.body.classList.toggle('scanning', !!scan.className || island.className === 'ask');
+  // 얼굴 인식 표시는 화면 가운데. enroll(등록)일 때만 카메라 화면을 보여 준다
+  function panel(state) {
+    scan.className = state;
+    dim();
+  }
+  function open(message, enroll = false) {
     text.textContent = message;
-    show('open');
+    show('idle');
+    panel(enroll ? 'open enroll' : 'open');
   }
   function hide() {
     if (askDone) askDone(true);
+    panel('');
     show('idle');
   }
   function toast(title, sub = '', icon = '✓') {
     $('bannerTitle').textContent = title;
     $('bannerSub').textContent = sub;
     $('bannerIcon').textContent = icon;
+    panel('');
     show('banner');
     bannerTimer = setTimeout(() => show('idle'), 3200);
   }
   async function success(message) {
     text.textContent = message;
-    show('open success');
+    panel('open success');
     await sleep(1400);
     hide();
   }
@@ -99,6 +109,7 @@ const Face = (() => {
       const end = Date.now() + 5000;
       askDone = stay => { askDone = null; clearInterval(askTimer); show('idle'); resolve(stay); };
       $('askCount').textContent = 5;
+      panel('');
       show('ask');
       askTimer = setInterval(() => {
         const left = Math.ceil((end - Date.now()) / 1000);

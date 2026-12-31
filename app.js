@@ -132,88 +132,102 @@ async function verify(account, title) {
 }
 
 // ---------- 첫 화면 ----------
-// 카메라를 늘 켜 두고, 등록된 얼굴이 다가오면 바로 들어간다
+// 평소에는 카메라를 끄고, 화면을 터치하면 켜서 얼굴을 찾는다
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? '좋은 아침입니다' : h < 18 ? '좋은 오후입니다' : '좋은 저녁입니다'; };
+const TOUCH = '화면을 터치해 주세요';
 
-// wait: 로그아웃 직후에는 얼굴이 한 번 사라진 뒤에 다시 인식한다
-async function showHome(wait = false) {
+function showHome() {
   go();
-  const left = wait && user ? user.id : null;   // 방금 로그아웃한 사람
   user = null;
-  const mine = screen;
+  Face.stop();
   // 100가지 문구를 섞어서 하나씩. 한 바퀴 돌기 전에는 안 겹친다
   const words = PHRASES.map(w => [Math.random(), w]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
   app.innerHTML = `
     <div class="bar"><button class="gray add">+ 추가</button></div>
     <div class="greet">
       <p class="hello">${greeting()}</p>
-      <p class="hint"></p>
+      <p class="hint">${db.accounts.length ? TOUCH : '위의 추가를 눌러 부모 계정부터 만들어 주세요'}</p>
     </div>`;
-  const hint = message => { $('.hint', app).textContent = message; };
-  $('.add', app).onclick = addAccount;
+  $('.add', app).onclick = () => { stopLooking(); addAccount(); };
   let i = 0;
   timers.push(setInterval(() => {
     const el = $('.hello', app);
     el.textContent = words[i++ % words.length];
     el.getAnimations().forEach(a => { a.cancel(); a.play(); });
   }, 10000));
+}
 
-  if (!db.accounts.length) { Face.stop(); return hint('위의 추가를 눌러 부모 계정부터 만들어 주세요'); }
-  try { await Face.start(); }
-  catch (e) {
-    console.warn(e);
-    if (mine !== screen) return;
-    hint(cameraReason(e));
-    return byPin(mine);
-  }
-  if (mine !== screen) return;
+let looking = 0;    // 터치 뒤 얼굴을 찾는 중이면 그 번호, 아니면 0
+let lookCount = 0;
+function stopLooking() {
+  if (!looking) return;
+  looking = 0;
+  Face.hide();
+  Face.stop();
+  const hint = $('.greet .hint', app);
+  if (hint) hint.textContent = TOUCH;
+}
+document.addEventListener('click', e => {
+  if (user || looking || busy || !modal.hidden || !$('.greet', app) || !db.accounts.length || e.target.closest('button, #modal, #island')) return;
+  lookFace();
+});
 
-  let armed = !wait, who = null, hits = 0, since = 0, gone = 0;
-  hint(armed ? '얼굴을 가까이 대 주세요' : '다시 들어오려면 잠깐 비켜 주세요');
-  while (mine === screen) {
-    await Face.sleep(150);
-    if (busy || !modal.hidden || document.hidden) continue;
-    const r = await Face.read().catch(() => null);
-    if (mine !== screen) return;
-    if (busy || !modal.hidden) continue;
-    if (!r || !r.near) {
-      gone ||= Date.now();
-      if (Date.now() - gone > 900) {   // 잠깐 안 보인 것은 넘어간다
-        armed = true;
-        hint('얼굴을 가까이 대 주세요');
-        if (since) { Face.hide(); who = null; since = hits = 0; }   // 열려 있던 창만 닫는다
-      }
-      continue;
+// 얼굴이 안 보이면 취소하고 카메라를 끈다
+async function lookFace() {
+  const id = looking = ++lookCount;
+  const mine = screen;
+  const hint = message => { if (mine === screen) $('.hint', app).textContent = message; };
+  const cancel = message => { Face.hide(); Face.stop(); hint(message); };
+  // 찾는 도중에 "+ 추가" 창이 뜨면 그만둔다
+  const stopped = () => mine !== screen || id !== looking || !modal.hidden;
+  try {
+    Face.open('카메라를 켜는 중');
+    try { await Face.start(); }
+    catch (e) {
+      console.warn(e);
+      if (stopped()) return;
+      cancel(cameraReason(e));
+      return await byPin(mine);
     }
-    gone = 0;
-    if (!armed) {
-      // 다른 사람이 바로 오면 기다리지 않는다
-      if (!left || !db.accounts.some(a => a.id !== left && Face.isOwner(a, db.accounts, r.descriptor))) continue;
-      armed = true;
+    let who = null, hits = 0, near = 0, seen = 0;
+    const began = Date.now();
+    while (!stopped()) {
+      const r = await Face.read().catch(() => null);
+      if (stopped()) break;
+      const now = Date.now();
+      if (r) seen = now;
+      // 처음에는 5초, 보이다가 사라지면 1.5초 기다린다
+      if (!r && (seen ? now - seen > 1500 : now - began > 5000)) return cancel(`얼굴이 안 보여 취소했어요. ${TOUCH}`);
+      if (now - began > 20000) return cancel(`다시 ${TOUCH}`);
+      if (r && r.near) {
+        near ||= now;
+        Face.open('얼굴 확인 중');
+        const found = db.accounts.find(a => Face.isOwner(a, db.accounts, r.descriptor));
+        hits = found && found === who ? hits + 1 : found ? 1 : 0;
+        who = found;
+        if (hits >= 2) {
+          await Face.success(`${who.name}님, 반가워요`);
+          if (mine === screen) enter(who);
+          return;
+        }
+        if (now - near > 6000) return await byPin(mine);
+      } else if (r) Face.open('조금 더 가까이 와 주세요');
+      await Face.sleep(150);
     }
-    since ||= Date.now();
-    Face.open('얼굴 확인 중');
-    const found = db.accounts.find(a => Face.isOwner(a, db.accounts, r.descriptor));
-    hits = found && found === who ? hits + 1 : found ? 1 : 0;
-    who = found;
-    if (hits >= 2) {
-      await Face.success(`${who.name}님, 반가워요`);
-      if (mine === screen) enter(who);
-      return;
-    }
-    if (Date.now() - since > 6000) return byPin(mine);
-  }
+    if (mine === screen && id === looking) cancel(TOUCH);
+  } finally { if (id === looking) looking = 0; }
 }
 
 // 얼굴을 못 알아보면 비밀번호로
 async function byPin(mine) {
   Face.hide();
   busy = true;
+  Face.stop();
   const account = await askPin(db.accounts, '비밀번호로 들어가기');
   busy = false;
   if (mine !== screen) return;
   if (account) enter(account);
-  else showHome(true);
+  else showHome();
 }
 
 function enter(account) {
@@ -240,7 +254,7 @@ async function watchPresence() {
     else if (user === who && !busy && modal.hidden && Date.now() - seen > 3000) {
       const stay = await Face.askLogout();
       if (user !== who) return;
-      if (!stay) return showHome(true);
+      if (!stay) return showHome();
       seen = Date.now() + 10000;   // 취소 뒤 바로 다시 묻지 않는다
     }
   }
@@ -270,7 +284,7 @@ function showMenu() {
       <button class="tile out-go">${icon(VISIT.out.icon)}<b>${VISIT.out.tile}</b><small>밖에 나가요</small></button>
       <button class="tile todo">${icon('<rect x="4" y="4" width="16" height="16" rx="5"/><path d="M8 12l3 3 5-6"/>')}<b>오늘 할 일</b><small>${!note ? '완료하기' : note.status === 'approved' ? '승인 완료' : '승인 기다림'}</small></button>
     </div>`;
-  $('.out', app).onclick = () => showHome(true);
+  $('.out', app).onclick = () => showHome();
   $('.in', app).onclick = () => visit('in');
   $('.out-go', app).onclick = () => visit('out');
   $('.todo', app).onclick = showChild;
@@ -301,7 +315,7 @@ function showChild() {
       <p class="headline">${state === 'ready' ? '다 했으면 눌러 주세요' : state === 'waiting' ? '부모님께 알렸어요' : '오늘도 잘했어요!'}</p>
       <p class="status">${state === 'ready' ? '얼굴을 확인하고 부모님께 알려요' : state === 'waiting' ? '승인을 기다려요' : `${esc(note.by)}님이 승인했어요`}</p>
     </div>`;
-  $('.out', app).onclick = () => showHome(true);
+  $('.out', app).onclick = () => showHome();
   $('.back', app).onclick = showMenu;
   $('.orb', app).onclick = async () => {
     const who = user;
@@ -350,7 +364,7 @@ function showParent() {
   db.visits.forEach(v => { v.seen = true; });
   save();
   app.querySelectorAll('[data-del]').forEach(b => { b.onclick = () => removeAccount(db.accounts.find(a => a.id === b.dataset.del)); });
-  $('.out', app).onclick = () => showHome(true);
+  $('.out', app).onclick = () => showHome();
   app.querySelectorAll('[data-id]').forEach(b => {
     b.onclick = async () => {
       const who = user;
@@ -385,7 +399,7 @@ async function removeAccount(account) {
   db.notes = db.notes.filter(n => n.childId !== account.id);
   db.visits = db.visits.filter(v => v.childId !== account.id);
   save();
-  if (account.id === who.id) showHome(true);
+  if (account.id === who.id) showHome();
   else showParent();
   Face.toast(`${account.name}님 계정을 지웠어요`);
 }
@@ -410,7 +424,7 @@ async function addAccount() {
     <p class="err"></p>
     <button class="ok">얼굴 등록</button>
     <button class="plain no">취소</button>`);
-  $('.no', box).onclick = () => showHome(true);
+  $('.no', box).onclick = () => showHome();
   $('.ok', box).onclick = async () => {
     const name = $('.name', box).value.trim();
     const role = $('.role', box).value;
@@ -424,7 +438,7 @@ async function addAccount() {
     const { faces, reason } = await capture(mine);
     if (mine !== screen) return;
     if (!faces) {
-      showHome(true);
+      showHome();
       const fail = openModal(`<h3>얼굴 등록을 못 했어요</h3><p>${esc(reason)}</p><button>확인</button>`);
       $('button', fail).onclick = closeModal;
       return;
@@ -433,7 +447,7 @@ async function addAccount() {
     db.accounts.push({ id: newId(), name, role, salt, hash: await hash(pin, salt), faces });
     save();
     await Face.success('등록했어요');
-    showHome(true);
+    showHome();
     Face.toast(`${name}님 계정을 만들었어요`, '이제 얼굴을 대면 들어와요');
   };
 }

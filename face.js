@@ -8,6 +8,7 @@ const Face = (() => {
   const island = document.getElementById('island');
   const scan = document.getElementById('scan');
   const text = document.getElementById('islandText');
+  let gen = 0;   // stop() 할 때마다 올라가서, 켜는 중이던 카메라도 바로 끈다
   let stream = null, starting = null, loading = null, bannerTimer = 0, askTimer = 0, askDone = null;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -25,17 +26,23 @@ const Face = (() => {
   // 카메라를 켠다. 못 켜면 예외
   function start() {
     if (stream) return Promise.resolve();
+    const mine = gen;
     starting ||= (async () => {
       await load();
       const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: 640, height: 480 }, audio: false });
+      const off = () => s.getTracks().forEach(t => t.stop());
+      if (mine !== gen) return off();
       video.srcObject = s;
-      await video.play();
+      await video.play().catch(e => { if (mine === gen) throw e; });
+      if (mine !== gen) return off();
       stream = s;
-    })().finally(() => { starting = null; });
+    })().finally(() => { if (mine === gen) starting = null; });
     return starting;
   }
 
   function stop() {
+    gen++;
+    starting = null;
     if (stream) stream.getTracks().forEach(t => t.stop());
     stream = null;
     video.srcObject = null;
